@@ -36,8 +36,13 @@ class ChartBuilder:
         if not display_candles:
             return None
         
-        # Извлечение данных
-        timestamps = [datetime.fromtimestamp(c['timestamp'] / 1000).strftime('%H:%M:%S') 
+        # Извлечение данных.
+        # Используем объекты datetime (а не строку '%H:%M:%S'), чтобы Plotly
+        # строил настоящую ось времени. Иначе на таймфреймах, где окно из 100
+        # свечей превышает сутки (15m и старше), метки вида 'HH:MM:SS'
+        # повторяются, превращаются в одну категорию и линия Калмана
+        # «заворачивается» — появляется горизонтальный артефакт.
+        timestamps = [datetime.fromtimestamp(c['timestamp'] / 1000)
                      for c in display_candles]
         opens = [c['open'] for c in display_candles]
         highs = [c['high'] for c in display_candles]
@@ -249,8 +254,8 @@ class ChartBuilder:
 
         for trade in trades:
             try:
-                entry_dt = datetime.fromtimestamp(trade['entry_time'] / 1000).strftime('%H:%M:%S')
-                exit_dt = datetime.fromtimestamp(trade['exit_time'] / 1000).strftime('%H:%M:%S')
+                entry_dt = datetime.fromtimestamp(trade['entry_time'] / 1000)
+                exit_dt = datetime.fromtimestamp(trade['exit_time'] / 1000)
                 direction = trade['direction']
                 reason = trade['reason']
                 pnl = trade['pnl']
@@ -326,7 +331,7 @@ class ChartBuilder:
             if not (min_ts <= entry_time <= max_ts):
                 return
 
-            entry_dt = datetime.fromtimestamp(entry_time / 1000).strftime('%H:%M:%S')
+            entry_dt = datetime.fromtimestamp(entry_time / 1000)
             color = '#00ff88' if direction == 'BUY' else '#ff4444'
             symbol = 'triangle-up' if direction == 'BUY' else 'triangle-down'
 

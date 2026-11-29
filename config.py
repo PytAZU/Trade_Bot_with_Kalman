@@ -13,7 +13,7 @@ class Config:
     
     # Настройки Bybit
     SYMBOL = "BTCUSDT"          # Торговая пара
-    TIMEFRAME = 1               # Таймфрейм в минутах
+    TIMEFRAME = 15               # Таймфрейм в минутах
     MAX_CANDLES = 100           # Количество отображаемых свечей
     
     # WebSocket эндпоинты Bybit (пока используются как дефолт для спота;
@@ -55,7 +55,7 @@ class Config:
     # Параметры процесса Орнштейна-Уленбека
     OU_WINDOW = 200              # максимальная длина буфера спреда
     OU_MIN_OBS = 50              # минимальное количество наблюдений для оценки модели
-    OU_ENTRY_Z = 2.4             # порог z-score для входа (абсолютное значение)
+    OU_ENTRY_Z = 3.0             # порог z-score для входа (абсолютное значение)
     OU_EXIT_Z = 0.5              # порог z-score для выхода (возврат к среднему)
     OU_STOP_Z = 4.5              # порог z-score для принудительного стоп-лосса
     OU_DELTA_T = 1.0             # интервал времени между свечами (обычно 1)
@@ -73,8 +73,8 @@ class Config:
     DEMO_MAX_POSITION_MINUTES = 60.0
 
     # Trailing-stop (на основе z-score)
-    DEMO_TRAILING_ACTIVATION_Z = 1.2   # при |z| <= этого уровня включается слежение
-    DEMO_TRAILING_REVERSAL_Z = 0.6     # откат |z| на эту величину от best → закрытие
+    DEMO_TRAILING_ACTIVATION_Z = 0.6   # при |z| <= этого уровня включается слежение
+    DEMO_TRAILING_REVERSAL_Z = 0.8     # откат |z| на эту величину от best → закрытие
 
     # Hard stop по цене: закрытие при движении против позиции на X%
     # 0 = отключено. Рекомендуется 0.005 (0.5%)
@@ -82,14 +82,14 @@ class Config:
 
     # Trailing stop по цене: закрытие при откате от лучшей цены на X%
     # 0 = отключено. Рекомендуется 0.004 (0.4%)
-    DEMO_PRICE_TRAILING_PCT = 0.004
+    DEMO_PRICE_TRAILING_PCT = 0.006
 
     # Параметры демо-трейдера
     DEMO_INITIAL_BALANCE = 10000.0    # стартовый баланс в USDT
     DEMO_POSITION_SIZE_PCT = 0.1      # доля баланса на одну позицию (10%)
     DEMO_FEE_RATE = 0.0006            # комиссия за сторону (0.06%)
     DEMO_SLIPPAGE = 0.0001            # проскальзывание (0.01%)
-    DEMO_ENTRY_Z = 2.4                # порог z-score для входа
+    DEMO_ENTRY_Z = 3.0                # порог z-score для входа
     DEMO_EXIT_Z = 0.5                 # порог z-score для выхода
     DEMO_STOP_Z = 4.5                 # порог z-score для стоп-лосса
 

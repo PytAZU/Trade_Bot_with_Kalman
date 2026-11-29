@@ -8,12 +8,13 @@ MarketSession. Активный режим определяется self.active_
 """
 
 import asyncio
-import io
 import json
 import time
 import ssl
 import sys
-from contextlib import redirect_stdout
+import shutil
+import threading
+import unicodedata
 from datetime import datetime
 from threading import RLock
 import websockets
@@ -24,6 +25,29 @@ from market_mode import ALL_MODES, DEFAULT_MODE_KEY
 from market_session import MarketSession
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+
+class _ConsoleRouter:
+    """
+    Подменяет sys.stdout: любой print() превращается в отдельную строку,
+    которая печатается НАД прогресс-блоком (бар + инфо), не ломая его.
+    """
+
+    def __init__(self, owner):
+        self._owner = owner
+
+    def write(self, text):
+        self._owner._route_stdout(text)
+
+    def flush(self):
+        try:
+            self._owner._stdout.flush()
+        except Exception:
+            pass
+
+    def __getattr__(self, name):
+        # Делегируем неизвестные атрибуты (encoding, isatty, fileno и т.п.)
+        return getattr(self._owner._stdout, name)
 
 
 class BybitDataCollector:
@@ -52,10 +76,21 @@ class BybitDataCollector:
         self.ws_loop = None  # event loop WS-потока (для закрытия сокета из другого потока)
 
         # ---- Прогресс-бар в консоли ----
+        # Прогресс-блок (бар + инфо) живёт внизу и обновляется на месте,
+        # а все print() выводятся отдельными строками НАД ним.
+        self._stdout = sys.stdout
+        self._console_lock = RLock()
+        # Буфер незавершённой строки — отдельный для каждого потока,
+        # чтобы print() из разных потоков не склеивались между собой.
+        self._stdout_buffers = threading.local()
+        # Поддерживает ли терминал ANSI-перерисовку. Если нет (например,
+        # панель вывода IDE или перенаправленный поток) — печатаем построчно.
+        self._ansi = self._supports_ansi()
         self._tick_count = 0
-        self._last_bar = ""
         self._last_info = ""
+        self._last_lines = 0          # сколько физических строк занимает строка свечи
         self._progress_initialized = False
+        sys.stdout = _ConsoleRouter(self)
 
         # ---- Блокировка состояния (общая для всех сессий) ----
         self._data_lock = RLock()
@@ -84,72 +119,165 @@ class BybitDataCollector:
         self.fetch_24h_stats()
 
 
-    def _render_console_progress(self, bar_str: str, info_str: str):
+    @staticmethod
+    def _supports_ansi() -> bool:
         """
-        Рисует бар и инфо на месте. Строки не добавляются, не удаляются
-        и не смещают то, что находится ниже.
+        Проверяет, можно ли перерисовывать строку ANSI-последовательностями.
+        Ложь для панелей вывода IDE и перенаправленных потоков, где ANSI
+        не интерпретируется (иначе строки склеиваются).
         """
-        self._last_bar = bar_str
-        self._last_info = info_str
+        stream = sys.stdout
+        try:
+            if not stream.isatty():
+                return False
+        except Exception:
+            return False
 
-        if not self._progress_initialized:
-            sys.stdout.write(bar_str + '\n')
-            sys.stdout.write(info_str)
-            sys.stdout.flush()
-            self._progress_initialized = True
+        if sys.platform != "win32":
+            return True
+
+        # Windows: включаем VT-режим консоли, если он ещё не включён.
+        try:
+            import ctypes
+            kernel32 = ctypes.windll.kernel32
+            handle = kernel32.GetStdHandle(-11)  # STD_OUTPUT_HANDLE
+            mode = ctypes.c_uint32()
+            if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+                return False
+            # ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004
+            return bool(kernel32.SetConsoleMode(handle, mode.value | 0x0004))
+        except Exception:
+            return False
+
+    @staticmethod
+    def _char_width(ch: str) -> int:
+        """
+        Ширина одного символа в колонках терминала.
+        Учитывает не только CJK ('W'/'F'), но и эмодзи: для многих из них
+        east_asian_width возвращает 'N', хотя в терминале они занимают 2 колонки.
+        """
+        if unicodedata.combining(ch):
+            return 0
+        cp = ord(ch)
+        if unicodedata.east_asian_width(ch) in ('W', 'F'):
+            return 2
+        if cp >= 0x1F000 or 0x2600 <= cp <= 0x27BF or 0x2B00 <= cp <= 0x2BFF:
+            return 2
+        return 1
+
+    @classmethod
+    def _display_width(cls, text: str) -> int:
+        """Ширина строки в колонках терминала (эмодзи/CJK считаются как 2)."""
+        return sum(cls._char_width(ch) for ch in text)
+
+    def _lines_used(self, text: str) -> int:
+        """Сколько физических строк терминала займёт текст (с учётом переноса)."""
+        try:
+            columns = max(20, shutil.get_terminal_size((80, 20)).columns)
+        except Exception:
+            columns = 80
+        return max(1, (self._display_width(text) + columns - 1) // columns)
+
+    def _fit_to_width(self, text: str) -> str:
+        """
+        Обрезает строку так, чтобы она гарантированно занимала одну
+        физическую строку терминала.
+
+        Это важно для перерисовки на месте: если строка свечи переносится,
+        а расчёт числа строк (_lines_used) из-за ширины эмодзи/неверного
+        размера терминала ошибается, то _erase_progress стирает лишние
+        строки и «съедает» уже напечатанные сообщения (сделки, свечи,
+        переподключения). Держим строку однострочной — стирание всегда
+        корректно.
+        """
+        try:
+            columns = max(20, shutil.get_terminal_size((80, 20)).columns)
+        except Exception:
+            columns = 80
+        limit = max(1, columns - 1)  # -1, чтобы курсор не уехал на новую строку
+        width = 0
+        out = []
+        for ch in text:
+            w = self._char_width(ch)
+            if width + w > limit:
+                break
+            out.append(ch)
+            width += w
+        return ''.join(out)
+
+    def _erase_progress(self):
+        """
+        Стирает строку свечи (все её физические строки) и ставит курсор
+        в начало первой из них. Без этого длинная строка при переносе
+        накапливалась бы на экране.
+        """
+        self._stdout.write('\r\033[2K')
+        for _ in range(self._last_lines - 1):
+            self._stdout.write('\033[A\r\033[2K')
+
+    def _render_console_progress(self, info_str: str):
+        """
+        Печатает строку с информацией о текущей свече (включая счётчик
+        обновлений внутри неё) и обновляет её на месте.
+        """
+        with self._console_lock:
+            # Держим строку свечи в пределах одной физической строки,
+            # иначе перерисовка может затирать сообщения выше.
+            info_str = self._fit_to_width(info_str)
+            self._last_info = info_str
+
+            # Терминал без ANSI: перерисовка невозможна — печатаем построчно.
+            if not self._ansi:
+                self._stdout.write(info_str + '\n')
+                self._stdout.flush()
+                self._progress_initialized = True
+                self._last_lines = 0
+                return
+
+            if not self._progress_initialized:
+                self._stdout.write(info_str)
+                self._stdout.flush()
+                self._progress_initialized = True
+                self._last_lines = self._lines_used(info_str)
+                return
+
+            # Стираем предыдущую строку (со всеми переносами) и печатаем новую.
+            self._erase_progress()
+            self._stdout.write(info_str)
+            self._stdout.flush()
+            self._last_lines = self._lines_used(info_str)
+
+    def _route_stdout(self, text: str):
+        """Принимает текст из print(), режет его на строки и выводит над блоком."""
+        # Незавершённая строка хранится отдельно в каждом потоке, поэтому
+        # куски print() из разных потоков не склеиваются друг с другом.
+        buf = getattr(self._stdout_buffers, 'buf', '') + text
+        with self._console_lock:
+            while '\n' in buf:
+                line, buf = buf.split('\n', 1)
+                self._write_console_line(line)
+        self._stdout_buffers.buf = buf
+
+    def _write_console_line(self, line: str):
+        """
+        Печатает одну строку НАД строкой со свечой и перерисовывает её снизу.
+        Так все сообщения (сделки, переподключения, ошибки) идут каждое
+        в своей строке, а строка свечи остаётся внизу.
+        """
+        # Без ANSI или до первого рендера свечи — просто построчный вывод.
+        if not self._ansi or not self._progress_initialized:
+            self._stdout.write(line + '\n')
+            self._stdout.flush()
             return
 
-        # Курсор сейчас в конце инфо-строки.
-        # Стереть инфо-строку, перейти на строку бара, стереть её.
-        sys.stdout.write('\r\033[2K')
-        sys.stdout.write('\033[A\r\033[2K')
-        # Печатаем заново: бар, затем инфо. Курсор остаётся в конце инфо.
-        sys.stdout.write(bar_str + '\n')
-        sys.stdout.write(info_str)
-        sys.stdout.flush()
-
-
-    def _log_console_message(self, msg: str):
-        """
-        Печатает сообщение трейдера ниже блока с прогрессом.
-        Блок (бар + инфо) предварительно стирается и печатается заново
-        ПОД сообщением, чтобы оно оставалось внизу и не перерисовывалось.
-        """
-        if not self._progress_initialized:
-            print(msg)
-            return
-
-        # Стереть инфо-строку и строку бара.
-        sys.stdout.write('\r\033[2K')
-        sys.stdout.write('\033[A\r\033[2K')
-        # Печатаем сообщение + перенос (оно теперь на месте старой строки бара).
-        sys.stdout.write(msg + '\n')
-        # Печатаем бар и инфо заново.
-        sys.stdout.write(self._last_bar + '\n')
-        sys.stdout.write(self._last_info)
-        sys.stdout.flush()
-
-
-    def _reset_console_layout(self):
-        """
-        Стирает строки прогресс-бара и инфо из консоли и сбрасывает
-        внутреннее состояние. Следующее сообщение будет напечатано
-        на освободившемся месте, а не поверх старых строк.
-        """
-        if self._progress_initialized:
-            # Курсор сейчас в конце инфо-строки (последняя строка блока).
-            # Стираем инфо-строку.
-            sys.stdout.write('\r\033[2K')
-            # Поднимаемся на строку бара и стираем её.
-            sys.stdout.write('\033[A\r\033[2K')
-            # Курсор теперь в начале строки, где был бар.
-            # Дальше любой print() начнёт с этой позиции.
-            sys.stdout.flush()
-
-        self._progress_initialized = False
-        self._tick_count = 0
-        self._last_bar = ""
-        self._last_info = ""
+        # Стереть строку со свечой (со всеми переносами).
+        self._erase_progress()
+        # Напечатать сообщение.
+        self._stdout.write(line + '\n')
+        # Вернуть строку со свечой вниз.
+        self._stdout.write(self._last_info)
+        self._stdout.flush()
+        self._last_lines = self._lines_used(self._last_info)
     
     # ---------- Удобный доступ к активной сессии ----------
 
@@ -172,7 +300,6 @@ class BybitDataCollector:
                 "limit": self.max_candles,
             }
 
-            self._reset_console_layout()
             print(f"\n{'='*60}")
             print(f"📡 ЗАПРОС ИСТОРИЧЕСКИХ ДАННЫХ [{self.active_mode.display_name}]")
             print(f"{'='*60}")
@@ -296,7 +423,6 @@ class BybitDataCollector:
                 self.volume_24h = float(ticker.get("volume24h", 0))
                 self.last_price = float(ticker.get("lastPrice", 0))
 
-                self._reset_console_layout()
                 print(f"📊 24Ч СТАТИСТИКА [{self.active_mode.display_name}]:")
                 print(f"  Максимум: ${self.high_24h:,.2f}")
                 print(f"  Минимум:  ${self.low_24h:,.2f}")
@@ -324,7 +450,6 @@ class BybitDataCollector:
             print(f"ℹ️ Режим '{mode_key}' уже активен")
             return
 
-        self._reset_console_layout()
         print(f"\n{'='*60}")
         print(f"🔄 ПЕРЕКЛЮЧЕНИЕ РЕЖИМА: {self.active_mode.key} → {mode_key}")
         print(f"{'='*60}")
@@ -377,7 +502,6 @@ class BybitDataCollector:
 
     async def connect_websocket(self):
         """Подключение к WebSocket Bybit и получение данных"""
-        self._reset_console_layout()
         print(f"\n{'='*60}")
         print(f"📡 ПОДКЛЮЧЕНИЕ К WEBSOCKET")
         print(f"{'='*60}")
@@ -388,7 +512,6 @@ class BybitDataCollector:
 
         while self.is_running:
             uri = self.active_mode.ws_endpoint
-            self._reset_console_layout()
             print(f"URI: {uri} (режим: {self.active_mode.key})")
             reconnect_immediately = False
 
@@ -416,8 +539,7 @@ class BybitDataCollector:
                     }
                     await websocket.send(json.dumps(subscribe_msg))
 
-                    print(f"📡 Подписка на kline.{self.interval}.{self.symbol}")
-                    print(f"  Ожидание данных...\n")
+                    print(f"📡 Подписка на kline.{self.interval}.{self.symbol} — ожидание данных...")
 
                     while self.is_running:
                         # Проверка запроса на смену режима (задел на шаг 5)
@@ -434,8 +556,7 @@ class BybitDataCollector:
                             if "topic" in data and "kline" in data["topic"]:
                                 self.process_kline_data(data)
                             elif "success" in data:
-                                self._reset_console_layout()
-                                print(f"✅ ПОДПИСКА ПОДТВЕРЖДЕНА\n")
+                                print(f"✅ ПОДПИСКА ПОДТВЕРЖДЕНА [{self.active_mode.display_name}]")
 
                         except asyncio.TimeoutError:
                             if not self.is_running:
@@ -476,8 +597,7 @@ class BybitDataCollector:
 
             # При переключении режима переподключаемся сразу, без задержки
             if not reconnect_immediately:
-                self._reset_console_layout()
-                print(f"\n🔄 ПЕРЕПОДКЛЮЧЕНИЕ через {self.config.WS_RECONNECT_DELAY} секунд...")
+                print(f"🔄 ПЕРЕПОДКЛЮЧЕНИЕ через {self.config.WS_RECONNECT_DELAY} секунд...")
                 await asyncio.sleep(self.config.WS_RECONNECT_DELAY)
 
         print("✅ WebSocket клиент завершил работу")
@@ -490,7 +610,6 @@ class BybitDataCollector:
                 "args": [f"kline.{self.interval}.{self.symbol}"],
             }
             await websocket.send(json.dumps(unsubscribe_msg))
-            self._reset_console_layout()
             print("📡 Отправлена отписка от каналов")
             await asyncio.sleep(0.5)
         except:
@@ -498,7 +617,6 @@ class BybitDataCollector:
 
     def shutdown(self):
         """Корректное завершение работы сборщика данных"""
-        self._reset_console_layout()
         print("\n🛑 ЗАВЕРШЕНИЕ РАБОТЫ СБОРЩИКА ДАННЫХ")
         print("  Ожидание завершения WebSocket соединения...")
         self.is_running = False
@@ -604,8 +722,6 @@ class BybitDataCollector:
 
         self._tick_count += 1
 
-        bar_str = '[' + '|' * self._tick_count + ']'
-
         time_str = datetime.fromtimestamp(timestamp/1000).strftime('%H:%M:%S')
         change = close_price - open_price
         change_percent = (change / open_price) * 100 if open_price > 0 else 0
@@ -614,10 +730,11 @@ class BybitDataCollector:
         info_str = (
             f"🕯️ СВЕЧА [{status}] {time_str} "
             f"O:{open_price:.2f} H:{high_price:.2f} L:{low_price:.2f} C:{close_price:.2f} "
-            f"Vol:{volume:.4f} ({change:+.2f} / {change_percent:+.2f}%)"
+            f"Vol:{volume:.4f} ({change:+.2f} / {change_percent:+.2f}%) "
+            f"| Сделок: {self._tick_count}"
         )
 
-        self._render_console_progress(bar_str, info_str)
+        self._render_console_progress(info_str)
 
         candle_data = {
             'timestamp': timestamp,
@@ -675,19 +792,13 @@ class BybitDataCollector:
             session.ou_z_history.append(session.ou_signal.get('z'))
 
         if session.ou_signal is not None:
-            # Перехватываем print из demo_trader, чтобы вывести сообщения
-            # не в произвольное место консоли, а строго под блоком прогресса.
-            buf = io.StringIO()
-            with redirect_stdout(buf):
-                session.demo_trader.update(
-                    candle,
-                    session.ou_signal,
-                    candle['timestamp'],
-                )
-            captured = buf.getvalue()
-            if captured.strip():
-                for line in captured.strip().split('\n'):
-                    self._log_console_message(line)
+            # print() внутри demo_trader перехватывается роутером stdout
+            # и выводится отдельной строкой над прогресс-блоком.
+            session.demo_trader.update(
+                candle,
+                session.ou_signal,
+                candle['timestamp'],
+            )
 
     # ---------- Получение данных для отображения ----------
 

@@ -174,7 +174,7 @@ class WebServer:
         def reset_demo():
             """Сброс демо-счёта к начальному состоянию."""
             try:
-                self.data_collector.demo_trader.reset()
+                self.data_collector.session.demo_trader.reset()
                 print("🔄 Демо-счёт сброшен через веб-интерфейс")
 
                 # Отправляем всем клиентам обновлённый график и статус
