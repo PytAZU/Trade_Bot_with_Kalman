@@ -1,0 +1,2 @@
+{"entries_enabled":false,"new_bars":420,"report":"examples/synthetic_replay.csv","total_bars":420}
+{"entries_enabled":false,"new_bars":0,"report":"/mnt/data/tbwork/replay_second.csv","total_bars":420}

@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bybit Realtime Chart</title>
+    <script src="/assets/plotly.min.js"></script>
+
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #0a0a1a 0%, #1a1a2e 100%);
+            color: #ffffff;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        .header {
+            background: rgba(26, 26, 46, 0.9);
+            padding: 20px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+        }
+        .title-section {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+        .title { font-size: 28px; font-weight: bold; }
+        .controls {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .btn-stop {
+            background: linear-gradient(135deg, #ff4444, #cc0000);
+            color: white;
+            box-shadow: 0 4px 15px rgba(255, 68, 68, 0.3);
+        }
+        .btn-stop:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(255, 68, 68, 0.5);
+        }
+        .btn-stop:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+        .btn-stop.shutting-down {
+            background: linear-gradient(135deg, #ff8800, #ff6600);
+        }
+        .price-container { text-align: right; }
+        .last-price { font-size: 32px; font-weight: bold; font-family: 'Courier New', monospace; }
+        .price-change { font-size: 18px; margin-top: 5px; }
+        .positive { color: #00ff88; }
+        .negative { color: #ff4444; }
+        .main-content { flex: 1; padding: 20px; display: flex; flex-direction: column; gap: 20px; }
+        .chart-container {
+            flex: 1;
+            background: rgba(22, 33, 62, 0.8);
+            border-radius: 15px;
+            padding: 20px;
+            min-height: 500px;
+            position: relative;
+        }
+        #chart { width: 100%; height: 100%; min-height: 500px; }
+        .stats-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px; }
+        .stat-card {
+            background: rgba(22, 33, 62, 0.8);
+            border-radius: 15px;
+            padding: 25px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .stat-label { font-size: 14px; color: #888; margin-bottom: 10px; text-transform: uppercase; }
+        .stat-value { font-size: 28px; font-weight: bold; font-family: 'Courier New', monospace; }
+        .footer {
+            background: rgba(26, 26, 46, 0.9);
+            padding: 15px;
+            text-align: center;
+            font-size: 14px;
+            color: #888;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .status-dot {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 10px;
+            animation: pulse 2s infinite;
+        }
+        .status-connected { background: #00ff88; box-shadow: 0 0 15px #00ff88; }
+        .status-disconnected { background: #ff4444; box-shadow: 0 0 15px #ff4444; animation: none; }
+        .status-shutting-down { background: #ff8800; box-shadow: 0 0 15px #ff8800; animation: none; }
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(0, 255, 136, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(0, 255, 136, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(0, 255, 136, 0); }
+        }
+        .overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+        }
+        .overlay.active {
+            display: flex;
+        }
+        .shutdown-message {
+            background: rgba(26, 26, 46, 0.95);
+            padding: 40px;
+            border-radius: 15px;
+            text-align: center;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        .shutdown-message h2 {
+            color: #ff8800;
+            margin-bottom: 20px;
+        }
+        .spinner {
+            border: 4px solid rgba(255, 255, 255, 0.1);
+            border-top: 4px solid #ff8800;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .demo-panel {
+            background: rgba(22, 33, 62, 0.8);
+            border-radius: 15px;
+            padding: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            margin-top: 0;
+        }
+        .demo-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+        .demo-title {
+            font-size: 18px;
+            font-weight: bold;
+            color: #ffffff;
+        }
+        .demo-status {
+            font-size: 14px;
+            color: #888;
+        }
+        .demo-cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        .demo-card {
+            background: rgba(0, 0, 0, 0.25);
+            border-radius: 10px;
+            padding: 15px;
+        }
+        .demo-label {
+            font-size: 12px;
+            color: #888;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 5px;
+        }
+        .demo-value {
+            font-size: 22px;
+            font-weight: bold;
+            font-family: 'Courier New', monospace;
+            color: #ffffff;
+        }
+        .btn-reset {
+            padding: 6px 14px;
+            border: 1px solid rgba(255, 170, 0, 0.5);
+            border-radius: 6px;
+            background: rgba(255, 170, 0, 0.15);
+            color: #ffaa00;
+            font-size: 13px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.2s;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .btn-reset:hover {
+            background: rgba(255, 170, 0, 0.3);
+            border-color: #ffaa00;
+        }
+        .btn-reset:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .demo-trades-title {
+            font-size: 14px;
+            color: #aaa;
+            margin-bottom: 8px;
+        }
+        .demo-trades-list {
+            background: rgba(0, 0, 0, 0.2);
+            border-radius: 8px;
+            padding: 8px;
+            max-height: 180px;
+            overflow-y: auto;
+            font-size: 13px;
+            font-family: 'Courier New', monospace;
+        }
+        .demo-trade-placeholder {
+            color: #666;
+            text-align: center;
+            padding: 10px;
+        }
+        .demo-trade-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 4px 6px;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+            color: #ddd;
+        }
+        .demo-trade-row:last-child {
+            border-bottom: none;
+        }
+        .demo-trade-direction-buy { color: #00ff88; }
+        .demo-trade-direction-sell { color: #ff4444; }
+
+                /* ---- Toggle switch: Spot / Futures ---- */
+        .market-toggle {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 6px 14px;
+            background: rgba(0, 0, 0, 0.25);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+        }
+        .market-label {
+            font-size: 13px;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #666;
+            transition: color 0.25s ease, text-shadow 0.25s ease;
+            user-select: none;
+        }
+        .market-label.active {
+            color: #00ff88;
+            text-shadow: 0 0 8px rgba(0, 255, 136, 0.5);
+        }
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 48px;
+            height: 24px;
+            flex-shrink: 0;
+        }
+        .switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+        .switch .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(255, 255, 255, 0.15);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            transition: background 0.3s ease, border-color 0.3s ease;
+            border-radius: 24px;
+        }
+        .switch .slider:before {
+            position: absolute;
+            content: "";
+            height: 18px;
+            width: 18px;
+            left: 3px;
+            top: 2px;
+            background: #ffffff;
+            transition: transform 0.3s ease, background 0.3s ease;
+            border-radius: 50%;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+        }
+        .switch input:checked + .slider {
+            background: linear-gradient(135deg, #ffaa00, #ff6600);
+            border-color: rgba(255, 170, 0, 0.6);
+        }
+        .switch input:checked + .slider:before {
+            transform: translateX(24px);
+        }
+        .switch input:disabled + .slider {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .switch input:disabled + .slider:before {
+            cursor: not-allowed;
+        }
+
+        /* ---- Ползунок плеча ---- */
+        .leverage-control {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 6px 14px;
+            background: rgba(0, 0, 0, 0.25);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            transition: opacity 0.25s ease;
+        }
+        .leverage-control.disabled {
+            opacity: 0.4;
+            pointer-events: none;
+        }
+        .leverage-label {
+            font-size: 13px;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #888;
+        }
+        .leverage-value {
+            font-family: 'Courier New', monospace;
+            font-size: 16px;
+            font-weight: bold;
+            color: #ffaa00;
+            min-width: 42px;
+            text-align: right;
+        }
+        #leverageSlider {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 120px;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.15);
+            border-radius: 2px;
+            outline: none;
+            cursor: pointer;
+        }
+        #leverageSlider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #ffaa00;
+            border: 2px solid #1a1a2e;
+            box-shadow: 0 0 6px rgba(255, 170, 0, 0.6);
+            cursor: pointer;
+            transition: transform 0.15s ease;
+        }
+        #leverageSlider::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+        }
+        #leverageSlider::-moz-range-thumb {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #ffaa00;
+            border: 2px solid #1a1a2e;
+            box-shadow: 0 0 6px rgba(255, 170, 0, 0.6);
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <div class="overlay" id="shutdownOverlay">
+        <div class="shutdown-message">
+            <h2>🛑 Завершение работы...</h2>
+            <div class="spinner"></div>
+            <p style="color: #888; margin-top: 20px;">
+                Закрытие соединений, сохранение данных...
+            </p>
+            <p style="color: #888;">
+                Сервер будет остановлен через несколько секунд
+            </p>
+        </div>
+    </div>
+    
+    <div class="header">
+        <div class="title-section">
+            <div class="title">
+                <span class="status-dot status-disconnected" id="statusIndicator"></span>
+                <span id="symbolDisplay">BTCUSDT</span>
+            </div>
+            <div style="color: #888;">
+                Таймфрейм: <span id="timeframeDisplay">1</span>min
+            </div>
+        </div>
+        <div class="controls">
+            <div class="market-toggle">
+                <span class="market-label" id="labelSpot">Spot</span>
+                <label class="switch">
+                    <input type="checkbox" id="marketSwitch" onchange="switchMarket(this.checked)">
+                    <span class="slider"></span>
+                </label>
+                <span class="market-label" id="labelFutures">Futures</span>
+            </div>
+            <div class="leverage-control" id="leverageControl">
+                <span class="leverage-label">Плечо:</span>
+                <input type="range" id="leverageSlider" disabled min="1" max="10" step="1" value="1"
+                       
+                       >
+                <span class="leverage-value" id="leverageValue">1x</span>
+            </div>
+            <div class="price-container">
+                <div class="last-price" id="lastPrice">--</div>
+                <div class="price-change" id="priceChange">--</div>
+            </div>
+            <button class="btn btn-stop" id="stopButton" disabled title="Остановка: Ctrl+C в консоли">
+                <span>⏹</span> Остановить
+            </button>
+        </div>
+    </div>
+    
+    <div class="main-content">
+        <div class="stat-card" id="researchNotice">TB-003 integration — исследовательский режим; новые сделки и фьючерсное исполнение заблокированы. Цена закрытой свечи. Данные 24ч — отдельный тикер.</div>
+        <div class="stat-card"><span id="modelInfo">Модель: ожидание данных</span></div>
+        <div class="chart-container">
+            <div id="chart"></div>
+        </div>
+        
+        <div class="stats-panel">
+            <div class="stat-card">
+                <div class="stat-label">📈 Максимум (24ч)</div>
+                <div class="stat-value positive" id="high24h">--</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">📉 Минимум (24ч)</div>
+                <div class="stat-value negative" id="low24h">--</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">📊 Объем (24ч)</div>
+                <div class="stat-value" id="volume24h">--</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">⏰ Обновление</div>
+                <div class="stat-value" style="font-size: 16px;" id="lastUpdate">--</div>
+            </div>
+        </div>
+
+        <div class="demo-panel">
+            <div class="demo-header">
+                <span class="demo-title">📊 Исследовательский счёт (новый)</span>
+                <div style="display: flex; gap: 12px; align-items: center;">
+                    <span class="demo-status" id="demoStatus">Нет данных</span>
+                    <button class="btn-reset" id="resetDemoButton" disabled title="Исследовательский режим: сброс запрещён">
+                        ↺ Сброс
+                    </button>
+                </div>
+            </div>
+            <div class="demo-cards">
+                <div class="demo-card">
+                    <div class="demo-label">Equity (вирт.)</div>
+                    <div class="demo-value" id="demoBalance">--</div>
+                </div>
+                <div class="demo-card">
+                    <div class="demo-label">PnL</div>
+                    <div class="demo-value" id="demoPnl">--</div>
+                </div>
+                <div class="demo-card">
+                    <div class="demo-label">Комиссии</div>
+                    <div class="demo-value" id="demoFees">--</div>
+                </div>
+                <div class="demo-card">
+                    <div class="demo-label">Сделок</div>
+                    <div class="demo-value" id="demoTradesCount">--</div>
+                </div>
+                <div class="demo-card">
+                    <div class="demo-label">Винрейт</div>
+                    <div class="demo-value" id="demoWinrate">--</div>
+                </div>
+                <div class="demo-card">
+                    <div class="demo-label">Открытая позиция</div>
+                    <div class="demo-value" id="demoPosition">--</div>
+                </div>
+            </div>
+            <div class="demo-trades">
+                <div class="demo-trades-title">Последние сделки</div>
+                <div id="demoTradesList" class="demo-trades-list">
+                    <div class="demo-trade-placeholder">Сделок пока нет</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="demo-panel"><div class="demo-header"><span class="demo-title">Архив предыдущего симулятора (не новый счёт)</span></div><pre id="legacyInfo" style="white-space:pre-wrap">—</pre><div id="legacyTrades" class="demo-trades-list"></div></div>
+    </div>
+    
+    <div class="footer">
+        <span>Bybit Realtime Chart</span>
+        <span>🕐 <span id="serverTime">--</span></span>
+        <span>Свечей: <span id="candlesCount">0</span></span>
+    </div>
+    
+    <script>
+        let chartRendered = false;
+        let lastOuStatus = null;
+
+        function formatOuValue(value, digits) {
+            return value !== null && value !== undefined ? value.toFixed(digits) : '--';
+        }
+
+        function buildOuAnnotation(ou) {
+            const z = formatOuValue(ou.z, 2);
+            const theta = formatOuValue(ou.theta, 4);
+            const sigma = formatOuValue(ou.sigma, 2);
+            const mu = formatOuValue(ou.mu, 2);
+            const signal = ou.signal || '--';
+
+            return {
+                name: 'ou-status',
+                xref: 'paper',
+                yref: 'paper',
+                x: 0.01,
+                y: 0.99,
+                xanchor: 'left',
+                yanchor: 'top',
+                text: (
+                    '<b>OU</b>&nbsp;&nbsp;' +
+                    'Z: ' + z + '&nbsp;&nbsp;|&nbsp;&nbsp;' +
+                    'μ: ' + mu + '&nbsp;&nbsp;|&nbsp;&nbsp;' +
+                    'Candidate: ' + signal + '&nbsp;&nbsp;|&nbsp;&nbsp;' +
+                    'θ: ' + theta + '&nbsp;&nbsp;|&nbsp;&nbsp;' +
+                    'σ diffusion: ' + sigma
+                ),
+                showarrow: false,
+                align: 'left',
+                bgcolor: 'rgba(22, 33, 62, 0.88)',
+                bordercolor: 'rgba(255, 255, 255, 0.25)',
+                borderwidth: 1,
+                borderpad: 6,
+                opacity: 0.98,
+                captureevents: false,
+                font: {
+                    size: 12,
+                    color: '#ffffff',
+                    family: 'Segoe UI, Courier New, monospace'
+                }
+            };
+        }
+
+        function applyOuAnnotation(layout, ou) {
+            const baseAnnotations = (layout.annotations || []).filter(a => a.name !== 'ou-status');
+            if (!ou) {
+                layout.annotations = baseAnnotations;
+                return layout;
+            }
+            layout.annotations = baseAnnotations.concat([buildOuAnnotation(ou)]);
+            return layout;
+        }
+
+        function renderChart(chartJson, ouStatus) {
+            try {
+                if (ouStatus) {
+                    lastOuStatus = ouStatus;
+                }
+                const chartData = JSON.parse(chartJson);
+                chartData.layout = applyOuAnnotation(chartData.layout, lastOuStatus);
+                if (!chartRendered) {
+                    Plotly.newPlot('chart', chartData.data, chartData.layout, {
+                        responsive: true,
+                        displayModeBar: true,
+                        modeBarButtonsToRemove: ['lasso2d', 'select2d'],
+                        displaylogo: false
+                    });
+                    chartRendered = true;
+                } else {
+                    Plotly.react('chart', chartData.data, chartData.layout);
+                }
+            } catch (error) {
+                console.error('Ошибка:', error);
+            }
+        }
+        
+
+        const $ = id => document.getElementById(id);
+        let selected = 'spot', busy = false, revision = 0;
+        const fmt = (x,d=2) => x == null || !Number.isFinite(Number(x)) ? '—' : Number(x).toLocaleString('ru-RU',{minimumFractionDigits:d,maximumFractionDigits:d});
+        function switchMarket(futures) {
+            selected = futures ? 'futures' : 'spot'; revision++; chartRendered=false;lastOuStatus=null;
+            $('labelSpot').classList.toggle('active',!futures); $('labelFutures').classList.toggle('active',futures);
+            if (window.Plotly) Plotly.purge('chart');
+            for(const id of ['lastPrice','priceChange','high24h','low24h','volume24h','lastUpdate','demoBalance','demoPnl','demoFees','demoTradesCount','demoWinrate','demoPosition','legacyInfo','modelInfo']) $(id).textContent='—';
+            $('legacyTrades').replaceChildren(); $('demoTradesList').replaceChildren();
+            refresh();
+        }
+        function renderArchive(archive) {
+            const box=$('legacyTrades');box.replaceChildren();
+            if(!archive){$('legacyInfo').textContent='Архив отсутствует';return;}
+            const a=archive.account;
+            $('legacyInfo').textContent=`Баланс ${fmt(a.balance)} USDT | PnL (старый расчёт) ${fmt(a.total_pnl)} | комиссии ${fmt(a.total_fees)} | сделок ${a.trades_count} | плечо ${a.leverage}x. Не подтверждение доходности.`;
+            for(const trade of a.trades.slice(-10).reverse()) {
+                const row=document.createElement('div');row.className='demo-trade-row';
+                row.textContent=`${new Date(trade.exit_time).toISOString()} | ${trade.direction} | ${fmt(trade.pnl)} USDT | ${trade.reason}`;box.append(row);
+            }
+        }
+        async function refresh(){
+            if(busy)return; busy=true;const rev=revision, m=selected;
+            try{
+                const r=await fetch('/api/view?market='+encodeURIComponent(m),{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
+                const s=await r.json(); if(rev!==revision)return;
+                $('researchNotice').textContent=(s.source==='offline_preview'?'ОФЛАЙН-ПРОСМОТР CSV (пример — синтетические данные). ':'Публичные данные Bybit. ')+'TB-003 — новые сделки и Futures-исполнение заблокированы; цена закрытой свечи, статистика 24ч — отдельный тикер.';
+                $('symbolDisplay').textContent=s.symbol;$('timeframeDisplay').textContent=s.interval_minutes;
+                $('statusIndicator').className='status-dot '+(s.feed.connected?'status-connected':'status-disconnected');
+                const last=s.bars.at(-1), ou=last?.result.ou, c=last?.candle;
+                if(s.chart_json)renderChart(s.chart_json,ou);
+                $('lastPrice').textContent=fmt(c?.close);$('priceChange').textContent=c?fmt(c.close-c.open)+' ('+fmt((c.close/c.open-1)*100)+'%)':'—';
+                $('high24h').textContent=fmt(s.feed.ticker?.high);$('low24h').textContent=fmt(s.feed.ticker?.low);$('volume24h').textContent=fmt(s.feed.ticker?.volume);
+                $('lastUpdate').textContent=c?new Date(c.timestamp+s.interval_minutes*60000).toISOString():'—';$('serverTime').textContent=new Date().toISOString();$('candlesCount').textContent=s.count;
+                $('modelInfo').textContent=`Прогрев: ${s.warmup_complete?'завершён':'нет'} | OU: ${ou?.ready?'готова':ou?.invalid_reason??'—'} | ADF p: ${fmt(ou?.adf_pvalue,4)} | half-life: ${fmt(ou?.half_life)} (ед. Δt) | кандидат: ${last?.result.candidate_signal??'—'} | ${s.fault??s.feed.last_error??(s.feed.connected?'поток подключён':'нет соединения / replay')}`;
+                $('demoStatus').textContent=m==='futures'?'Исполнение Futures заблокировано':'Новые входы заблокированы';
+                $('demoBalance').textContent=m==='futures'?'—':fmt(s.equity?.equity??s.portfolio.cash);$('demoPnl').textContent=m==='futures'?'—':fmt(s.portfolio.realized);$('demoFees').textContent=m==='futures'?'—':fmt(s.portfolio.fees);
+                $('demoTradesCount').textContent='—';$('demoWinrate').textContent='—';$('demoPosition').textContent=s.portfolio.position?'BUY @ '+fmt(s.portfolio.position.entry_price):'Нет';
+                $('demoTradesList').textContent='Автоматическое исполнение не разрешено.';
+                $('leverageValue').textContent=m==='futures'?'—':'1x';renderArchive(s.legacy_archive);
+            }catch(e){if(rev===revision){$('statusIndicator').className='status-dot status-disconnected';$('modelInfo').textContent=String(e);}}finally{busy=false;if(rev!==revision)refresh();}
+        }
+        window.addEventListener('resize',()=>{if(chartRendered&&window.Plotly)Plotly.Plots.resize('chart')});
+        refresh();setInterval(refresh,3000);
+    </script>
+</body>
+</html>

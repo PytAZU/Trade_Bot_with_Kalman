@@ -1,0 +1,40 @@
+{
+  "repository": "PytAZU/Trade_Bot_with_Kalman",
+  "commit": "7c308df3f023c24362fbc97be66d47c26be6f05a",
+  "verified_source_blobs": {
+    "README.md": "17c64ab3e4ac9ca145aa2405c67d0f0a1a562fc7",
+    "Refactoring/Проблемы и ошибки новая версия.txt": "a54663c6e1c176907f41d59612cc333fc386d04a",
+    "Refactoring/Проблемы и ошибки проекта.txt": "5700e4b58694ed3fdf55efc865a46366da9ee85e",
+    "chart_builder.py": "0bc3f8a593b36a4513970b4839256b2d404e2049",
+    "config.py": "9a2547e45b1e8c47ab22c53d313ac674f33418ae",
+    "data_collector.py": "0cf926688d628bf4e1f6aa0a9e62876f5f2514f9",
+    "demo_trader.py": "8c45e2327e11ec34b1e26df4328d040f33678897",
+    "kalman_filter.py": "5e6a2fa93351fb6aa345889b21d111f88bfe6ec4",
+    "main.py": "b3cd440cac4fb43a2fb1f5b747630dd1c7e4c217",
+    "market_mode.py": "aa4b77cadfc4de3d1736e63aa05ed3761450d5ad",
+    "market_session.py": "ff2a2ea2a8de3612ebf913179e9afed506631dc3",
+    "ou_mean_reversion.py": "477983b4d9ce7cc43d441ea55fc6443675f6b0fb",
+    "requirements.txt": "31097360372b14a6e4530b7d1922468a5e066f4e",
+    "template_manager.py": "4eb049da8517aac7069c14c104e85d033bdd2ed7",
+    "templates/index.html": "ffed4a2a1b2aaf2aafc81a46dbb42c80656acfa4",
+    "web_server.py": "f3ff2357600b2c6ddd62741b5577551e2caaf62b",
+    "Сводка_проекта.txt": "79fece3ad44bbf83cd4b0cb1be3c765bb23ebee1"
+  },
+  "legacy_account_migrated": false,
+  "legacy_reference": "legacy_source",
+  "status": "assembled from actual uploaded full ZIP; tested research runtime",
+  "input_archives": {
+    "Trade_Bot_with_Kalman-main (1)(1).zip": "03aedb9e0955eee01fd951b6b67d090800ff2e2e6db5857657606c19a8b47cae",
+    "TradeBot_TB003_research_and_builder.zip": "db21bc64b84421619af54ed9d61448dafaa4f0662db402de1f581c94c50dd6d3",
+    "TradeBot_TB001_partial_patch(1).zip": "f1032f208a2f11ff84df9bd111d5bf1b20b21b5a561f0449031d481e9624f05a"
+  },
+  "math_sha256": {
+    "kalman_filter.py": "b40b7a1a7642d77b9625a3cd93301699fa5b9214e76b6354d7f1f67e34ed25a0",
+    "ou_mean_reversion.py": "bc862493440c253077cc2f26e4f344f3aa5bec73b30eed53544c316276b00fd9",
+    "demo_safety.py": "d9b2836680eb7594b633c77f9ec0e52c5e5e7df45dc00bcf884f65641fa59d7d",
+    "research.py": "28a97f5ddf8e9564a9f584ed63fff229d6dce308181ddbaab4e74bc1ee17e0d4"
+  },
+  "legacy_archive": "lossless raw JSON into separate SQLite on demo launch; no active ledger migration",
+  "test_result": "67 passed",
+  "live_bybit_verified": false
+}

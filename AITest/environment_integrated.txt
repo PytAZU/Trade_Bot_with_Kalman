@@ -1,0 +1,10 @@
+3.13.5 (main, Jul 15 2026, 20:25:40) [GCC 14.2.0]
+Linux-6.18.57-x86_64-with-glibc2.41
+numpy==2.3.5
+scipy==1.17.0
+statsmodels==0.14.6
+requests==2.32.5
+websockets==16.0
+plotly==6.5.2
+certifi==2026.5.20
+pytest==9.0.2

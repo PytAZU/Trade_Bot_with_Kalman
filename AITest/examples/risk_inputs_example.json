@@ -1,0 +1,11 @@
+{
+  "risk_fraction": 0.01,
+  "stop": 99000.0,
+  "cost_per_unit": 10.0,
+  "available_margin": 10000.0,
+  "leverage": 1,
+  "quantity_step": 0.0001,
+  "min_quantity": 0.0001,
+  "min_notional": 5.0,
+  "liquidity_quantity": 1.0
+}

@@ -1,0 +1,29 @@
+{
+  "release": "TB004",
+  "base_zip_sha256": "1e739956b0a1df3cce0347009759d9dcb26e60ac29f7b11e76e80172e9ffbde6",
+  "modified_or_new_files": {
+    "config.py": "302bfbfeffaf6a44b64af01e7a5adaa174a300ba01e0b2a6ecc3fa69629dbdb5",
+    "tb003/strategy.py": "3a59b14192a1535c69b16310f55d459784ae93ebac76283fd467838a0b4fdc9b",
+    "tb003/math_review.py": "733bc4aa041877a09e429c6b2ca44f7a1e6bd620432bdf87acd0f1cbae2b4445",
+    "tb003/entry_plan.py": "5013a6cba2d6035edea8ae44a98595fc04491f065f34eaedfcfc99173161d039",
+    "tb003/validation.py": "94f9a880fa963349b206292f2a14ba7676958babade0d44b17cd6dfda3d0087c",
+    "tb003/futures_math.py": "4b1123499372a0e3b8fbe2ca84d008f112c72453c69afa20befa472979b31f30",
+    "tb003/engine.py": "79d181bfe119eb0387cc1360b9e8ee95c3297c520da992e76e054246d25d8205",
+    "tb003/execution.py": "289fce7693b26b75306294b6a99d06ff3898b8b40160631aaf3c1bba16d2efbf",
+    "tb003/synthetic_execution.py": "2e540823f20e0e15361dd79b7c13d5077e415007990514a1e9d940a863c14cf1",
+    "tb003/app.py": "2cb09a021ff8662f061396d7d0c0bbb30d1a27a7bc6d9f6cb598c95cd4d38387",
+    "tests/test_tb004.py": "bfdf7a77a440fee29cbf81474782adb86b1ade7c34e02d96ef65c51343225469",
+    "examples/tb004_synthetic.py": "97e1a09fc48ee868ee5f691f71bb5e566304e965107a3a4d19d9195817b98fbd"
+  },
+  "python": "3.13.5",
+  "libraries": {
+    "numpy": "2.3.5",
+    "scipy": "1.17.0",
+    "statsmodels": "0.14.6",
+    "pytest": "9.0.2"
+  },
+  "test_output": "........................................................................ [ 88%]\n.........                                                                [100%]\n81 passed in 11.29s\n",
+  "final_futures_backtest_run": false,
+  "live_orders": false,
+  "independent_acceptance": false
+}

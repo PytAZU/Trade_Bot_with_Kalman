@@ -1,0 +1,891 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bybit Realtime Chart</title>
+    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #0a0a1a 0%, #1a1a2e 100%);
+            color: #ffffff;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        .header {
+            background: rgba(26, 26, 46, 0.9);
+            padding: 20px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+        }
+        .title-section {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+        .title { font-size: 28px; font-weight: bold; }
+        .controls {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .btn-stop {
+            background: linear-gradient(135deg, #ff4444, #cc0000);
+            color: white;
+            box-shadow: 0 4px 15px rgba(255, 68, 68, 0.3);
+        }
+        .btn-stop:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(255, 68, 68, 0.5);
+        }
+        .btn-stop:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+        .btn-stop.shutting-down {
+            background: linear-gradient(135deg, #ff8800, #ff6600);
+        }
+        .price-container { text-align: right; }
+        .last-price { font-size: 32px; font-weight: bold; font-family: 'Courier New', monospace; }
+        .price-change { font-size: 18px; margin-top: 5px; }
+        .positive { color: #00ff88; }
+        .negative { color: #ff4444; }
+        .main-content { flex: 1; padding: 20px; display: flex; flex-direction: column; gap: 20px; }
+        .chart-container {
+            flex: 1;
+            background: rgba(22, 33, 62, 0.8);
+            border-radius: 15px;
+            padding: 20px;
+            min-height: 500px;
+            position: relative;
+        }
+        #chart { width: 100%; height: 100%; min-height: 500px; }
+        .stats-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px; }
+        .stat-card {
+            background: rgba(22, 33, 62, 0.8);
+            border-radius: 15px;
+            padding: 25px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .stat-label { font-size: 14px; color: #888; margin-bottom: 10px; text-transform: uppercase; }
+        .stat-value { font-size: 28px; font-weight: bold; font-family: 'Courier New', monospace; }
+        .footer {
+            background: rgba(26, 26, 46, 0.9);
+            padding: 15px;
+            text-align: center;
+            font-size: 14px;
+            color: #888;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .status-dot {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 10px;
+            animation: pulse 2s infinite;
+        }
+        .status-connected { background: #00ff88; box-shadow: 0 0 15px #00ff88; }
+        .status-disconnected { background: #ff4444; box-shadow: 0 0 15px #ff4444; animation: none; }
+        .status-shutting-down { background: #ff8800; box-shadow: 0 0 15px #ff8800; animation: none; }
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(0, 255, 136, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(0, 255, 136, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(0, 255, 136, 0); }
+        }
+        .overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+        }
+        .overlay.active {
+            display: flex;
+        }
+        .shutdown-message {
+            background: rgba(26, 26, 46, 0.95);
+            padding: 40px;
+            border-radius: 15px;
+            text-align: center;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        .shutdown-message h2 {
+            color: #ff8800;
+            margin-bottom: 20px;
+        }
+        .spinner {
+            border: 4px solid rgba(255, 255, 255, 0.1);
+            border-top: 4px solid #ff8800;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .demo-panel {
+            background: rgba(22, 33, 62, 0.8);
+            border-radius: 15px;
+            padding: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            margin-top: 0;
+        }
+        .demo-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+        .demo-title {
+            font-size: 18px;
+            font-weight: bold;
+            color: #ffffff;
+        }
+        .demo-status {
+            font-size: 14px;
+            color: #888;
+        }
+        .demo-cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        .demo-card {
+            background: rgba(0, 0, 0, 0.25);
+            border-radius: 10px;
+            padding: 15px;
+        }
+        .demo-label {
+            font-size: 12px;
+            color: #888;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 5px;
+        }
+        .demo-value {
+            font-size: 22px;
+            font-weight: bold;
+            font-family: 'Courier New', monospace;
+            color: #ffffff;
+        }
+        .btn-reset {
+            padding: 6px 14px;
+            border: 1px solid rgba(255, 170, 0, 0.5);
+            border-radius: 6px;
+            background: rgba(255, 170, 0, 0.15);
+            color: #ffaa00;
+            font-size: 13px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.2s;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .btn-reset:hover {
+            background: rgba(255, 170, 0, 0.3);
+            border-color: #ffaa00;
+        }
+        .btn-reset:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .demo-trades-title {
+            font-size: 14px;
+            color: #aaa;
+            margin-bottom: 8px;
+        }
+        .demo-trades-list {
+            background: rgba(0, 0, 0, 0.2);
+            border-radius: 8px;
+            padding: 8px;
+            max-height: 180px;
+            overflow-y: auto;
+            font-size: 13px;
+            font-family: 'Courier New', monospace;
+        }
+        .demo-trade-placeholder {
+            color: #666;
+            text-align: center;
+            padding: 10px;
+        }
+        .demo-trade-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 4px 6px;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+            color: #ddd;
+        }
+        .demo-trade-row:last-child {
+            border-bottom: none;
+        }
+        .demo-trade-direction-buy { color: #00ff88; }
+        .demo-trade-direction-sell { color: #ff4444; }
+
+                /* ---- Toggle switch: Spot / Futures ---- */
+        .market-toggle {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 6px 14px;
+            background: rgba(0, 0, 0, 0.25);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+        }
+        .market-label {
+            font-size: 13px;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #666;
+            transition: color 0.25s ease, text-shadow 0.25s ease;
+            user-select: none;
+        }
+        .market-label.active {
+            color: #00ff88;
+            text-shadow: 0 0 8px rgba(0, 255, 136, 0.5);
+        }
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 48px;
+            height: 24px;
+            flex-shrink: 0;
+        }
+        .switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+        .switch .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(255, 255, 255, 0.15);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            transition: background 0.3s ease, border-color 0.3s ease;
+            border-radius: 24px;
+        }
+        .switch .slider:before {
+            position: absolute;
+            content: "";
+            height: 18px;
+            width: 18px;
+            left: 3px;
+            top: 2px;
+            background: #ffffff;
+            transition: transform 0.3s ease, background 0.3s ease;
+            border-radius: 50%;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+        }
+        .switch input:checked + .slider {
+            background: linear-gradient(135deg, #ffaa00, #ff6600);
+            border-color: rgba(255, 170, 0, 0.6);
+        }
+        .switch input:checked + .slider:before {
+            transform: translateX(24px);
+        }
+        .switch input:disabled + .slider {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .switch input:disabled + .slider:before {
+            cursor: not-allowed;
+        }
+
+        /* ---- Ползунок плеча ---- */
+        .leverage-control {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 6px 14px;
+            background: rgba(0, 0, 0, 0.25);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            transition: opacity 0.25s ease;
+        }
+        .leverage-control.disabled {
+            opacity: 0.4;
+            pointer-events: none;
+        }
+        .leverage-label {
+            font-size: 13px;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #888;
+        }
+        .leverage-value {
+            font-family: 'Courier New', monospace;
+            font-size: 16px;
+            font-weight: bold;
+            color: #ffaa00;
+            min-width: 42px;
+            text-align: right;
+        }
+        #leverageSlider {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 120px;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.15);
+            border-radius: 2px;
+            outline: none;
+            cursor: pointer;
+        }
+        #leverageSlider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #ffaa00;
+            border: 2px solid #1a1a2e;
+            box-shadow: 0 0 6px rgba(255, 170, 0, 0.6);
+            cursor: pointer;
+            transition: transform 0.15s ease;
+        }
+        #leverageSlider::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+        }
+        #leverageSlider::-moz-range-thumb {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #ffaa00;
+            border: 2px solid #1a1a2e;
+            box-shadow: 0 0 6px rgba(255, 170, 0, 0.6);
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <div class="overlay" id="shutdownOverlay">
+        <div class="shutdown-message">
+            <h2>🛑 Завершение работы...</h2>
+            <div class="spinner"></div>
+            <p style="color: #888; margin-top: 20px;">
+                Закрытие соединений, сохранение данных...
+            </p>
+            <p style="color: #888;">
+                Сервер будет остановлен через несколько секунд
+            </p>
+        </div>
+    </div>
+    
+    <div class="header">
+        <div class="title-section">
+            <div class="title">
+                <span class="status-dot status-connected" id="statusIndicator"></span>
+                <span id="symbolDisplay">{{ symbol }}</span> / USDT
+            </div>
+            <div style="color: #888;">
+                Таймфрейм: <span id="timeframeDisplay">{{ timeframe }}</span>min
+            </div>
+        </div>
+        <div class="controls">
+            <div class="market-toggle">
+                <span class="market-label" id="labelSpot">Spot</span>
+                <label class="switch">
+                    <input type="checkbox" id="marketSwitch" onchange="switchMarket(this.checked)">
+                    <span class="slider"></span>
+                </label>
+                <span class="market-label" id="labelFutures">Futures</span>
+            </div>
+            <div class="leverage-control" id="leverageControl">
+                <span class="leverage-label">Плечо:</span>
+                <input type="range" id="leverageSlider" min="1" max="10" step="1" value="1"
+                       oninput="onLeverageSliderInput(this.value)"
+                       onchange="onLeverageSliderChange(this.value)">
+                <span class="leverage-value" id="leverageValue">1x</span>
+            </div>
+            <div class="price-container">
+                <div class="last-price" id="lastPrice">--</div>
+                <div class="price-change" id="priceChange">--</div>
+            </div>
+            <button class="btn btn-stop" id="stopButton" onclick="shutdownServer()">
+                <span>⏹</span> Остановить
+            </button>
+        </div>
+    </div>
+    
+    <div class="main-content">
+        <div class="chart-container">
+            <div id="chart"></div>
+        </div>
+        
+        <div class="stats-panel">
+            <div class="stat-card">
+                <div class="stat-label">📈 Максимум (24ч)</div>
+                <div class="stat-value positive" id="high24h">--</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">📉 Минимум (24ч)</div>
+                <div class="stat-value negative" id="low24h">--</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">📊 Объем (24ч)</div>
+                <div class="stat-value" id="volume24h">--</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">⏰ Обновление</div>
+                <div class="stat-value" style="font-size: 16px;" id="lastUpdate">--</div>
+            </div>
+        </div>
+
+        <div class="demo-panel">
+            <div class="demo-header">
+                <span class="demo-title">📊 Демо-трейдер</span>
+                <div style="display: flex; gap: 12px; align-items: center;">
+                    <span class="demo-status" id="demoStatus">Нет данных</span>
+                    <button class="btn-reset" id="resetDemoButton" onclick="resetDemoTrader()">
+                        ↺ Сброс
+                    </button>
+                </div>
+            </div>
+            <div class="demo-cards">
+                <div class="demo-card">
+                    <div class="demo-label">Баланс</div>
+                    <div class="demo-value" id="demoBalance">--</div>
+                </div>
+                <div class="demo-card">
+                    <div class="demo-label">PnL</div>
+                    <div class="demo-value" id="demoPnl">--</div>
+                </div>
+                <div class="demo-card">
+                    <div class="demo-label">Комиссии</div>
+                    <div class="demo-value" id="demoFees">--</div>
+                </div>
+                <div class="demo-card">
+                    <div class="demo-label">Сделок</div>
+                    <div class="demo-value" id="demoTradesCount">--</div>
+                </div>
+                <div class="demo-card">
+                    <div class="demo-label">Винрейт</div>
+                    <div class="demo-value" id="demoWinrate">--</div>
+                </div>
+                <div class="demo-card">
+                    <div class="demo-label">Открытая позиция</div>
+                    <div class="demo-value" id="demoPosition">--</div>
+                </div>
+            </div>
+            <div class="demo-trades">
+                <div class="demo-trades-title">Последние сделки</div>
+                <div id="demoTradesList" class="demo-trades-list">
+                    <div class="demo-trade-placeholder">Сделок пока нет</div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+    
+    <div class="footer">
+        <span>Bybit Realtime Chart</span>
+        <span>🕐 <span id="serverTime">--</span></span>
+        <span>Свечей: <span id="candlesCount">0</span></span>
+    </div>
+    
+    <script>
+        const socket = io();
+        let chartRendered = false;
+        let lastOuStatus = null;
+
+        function formatOuValue(value, digits) {
+            return value !== null && value !== undefined ? value.toFixed(digits) : '--';
+        }
+
+        function buildOuAnnotation(ou) {
+            const z = formatOuValue(ou.z, 2);
+            const theta = formatOuValue(ou.theta, 4);
+            const sigma = formatOuValue(ou.sigma, 2);
+            const mu = formatOuValue(ou.mu, 2);
+            const signal = ou.signal || '--';
+
+            return {
+                name: 'ou-status',
+                xref: 'paper',
+                yref: 'paper',
+                x: 0.01,
+                y: 0.99,
+                xanchor: 'left',
+                yanchor: 'top',
+                text: (
+                    '<b>OU</b>&nbsp;&nbsp;' +
+                    'Z: ' + z + '&nbsp;&nbsp;|&nbsp;&nbsp;' +
+                    'μ: ' + mu + '&nbsp;&nbsp;|&nbsp;&nbsp;' +
+                    'Signal: ' + signal + '&nbsp;&nbsp;|&nbsp;&nbsp;' +
+                    'θ: ' + theta + '&nbsp;&nbsp;|&nbsp;&nbsp;' +
+                    'σ: ' + sigma
+                ),
+                showarrow: false,
+                align: 'left',
+                bgcolor: 'rgba(22, 33, 62, 0.88)',
+                bordercolor: 'rgba(255, 255, 255, 0.25)',
+                borderwidth: 1,
+                borderpad: 6,
+                opacity: 0.98,
+                captureevents: false,
+                font: {
+                    size: 12,
+                    color: '#ffffff',
+                    family: 'Segoe UI, Courier New, monospace'
+                }
+            };
+        }
+
+        function applyOuAnnotation(layout, ou) {
+            const baseAnnotations = (layout.annotations || []).filter(a => a.name !== 'ou-status');
+            if (!ou) {
+                layout.annotations = baseAnnotations;
+                return layout;
+            }
+            layout.annotations = baseAnnotations.concat([buildOuAnnotation(ou)]);
+            return layout;
+        }
+
+        function renderChart(chartJson, ouStatus) {
+            try {
+                if (ouStatus) {
+                    lastOuStatus = ouStatus;
+                }
+                const chartData = JSON.parse(chartJson);
+                chartData.layout = applyOuAnnotation(chartData.layout, lastOuStatus);
+                if (!chartRendered) {
+                    Plotly.newPlot('chart', chartData.data, chartData.layout, {
+                        responsive: true,
+                        displayModeBar: true,
+                        modeBarButtonsToRemove: ['lasso2d', 'select2d'],
+                        displaylogo: false
+                    });
+                    chartRendered = true;
+                } else {
+                    Plotly.react('chart', chartData.data, chartData.layout);
+                }
+            } catch (error) {
+                console.error('Ошибка:', error);
+            }
+        }
+        
+        // ---- Переключение торгового режима (Spot / Futures) ----
+
+        function updateMarketToggleUI(mode) {
+            const isFutures = mode === 'futures';
+            const checkbox = document.getElementById('marketSwitch');
+            checkbox.checked = isFutures;
+
+            document.getElementById('labelSpot').classList.toggle('active', !isFutures);
+            document.getElementById('labelFutures').classList.toggle('active', isFutures);
+
+            // Плечо актуально только для фьючерсов. На споте блокируем.
+            const levControl = document.getElementById('leverageControl');
+            if (isFutures) {
+                levControl.classList.remove('disabled');
+            } else {
+                levControl.classList.add('disabled');
+                // Принудительно сбрасываем UI на 1x для спота
+                document.getElementById('leverageSlider').value = 1;
+                document.getElementById('leverageValue').textContent = '1x';
+            }
+        }
+
+        function updateLeverageUI(leverage) {
+            const lev = Math.max(1, Math.min(10, Math.round(leverage)));
+            document.getElementById('leverageSlider').value = lev;
+            document.getElementById('leverageValue').textContent = lev + 'x';
+        }
+
+        function onLeverageSliderInput(value) {
+            // Мгновенно обновляем подпись при движении ползунка
+            document.getElementById('leverageValue').textContent = value + 'x';
+        }
+
+        function onLeverageSliderChange(value) {
+            const lev = parseInt(value, 10);
+
+            fetch('/api/market/leverage', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ leverage: lev })
+            })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.status !== 'ok') {
+                        console.error('Ошибка установки плеча:', data);
+                        alert('Не удалось установить плечо: ' + (data.message || 'неизвестная ошибка'));
+                    } else {
+                        console.log('Плечо установлено:', data.leverage);
+                    }
+                })
+                .catch(err => {
+                    console.error('Ошибка сети при установке плеча:', err);
+                });
+        }
+
+        function switchMarket(isFutures) {
+            const mode = isFutures ? 'futures' : 'spot';
+            const checkbox = document.getElementById('marketSwitch');
+            const previousMode = isFutures ? 'spot' : 'futures';
+
+            // Блокируем toggle на время запроса
+            checkbox.disabled = true;
+            updateMarketToggleUI(mode);  // сразу визуально переключаем
+
+            fetch('/api/market/switch', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ mode: mode })
+            })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.status !== 'ok') {
+                        // Откат UI при ошибке
+                        console.error('Ошибка переключения режима:', data);
+                        updateMarketToggleUI(previousMode);
+                        alert('Не удалось переключить режим: ' + (data.message || 'неизвестная ошибка'));
+                    } else {
+                        console.log('Режим переключён на', mode);
+                    }
+                })
+                .catch(error => {
+                    console.error('Ошибка запроса переключения:', error);
+                    updateMarketToggleUI(previousMode);
+                    alert('Ошибка сети при переключении режима');
+                })
+                .finally(() => {
+                    checkbox.disabled = false;
+                });
+        }
+
+        function shutdownServer() {
+            if (confirm('Вы уверены, что хотите остановить сервер?\n\nВсе соединения будут закрыты, программа завершит работу.')) {
+                const btn = document.getElementById('stopButton');
+                btn.disabled = true;
+                btn.classList.add('shutting-down');
+                btn.innerHTML = '<span>⏳</span> Завершение...';
+                
+                document.getElementById('shutdownOverlay').classList.add('active');
+                document.getElementById('statusIndicator').className = 'status-dot status-shutting-down';
+                
+                fetch('/api/shutdown', { method: 'POST' })
+                    .then(response => response.json())
+                    .then(data => {
+                        console.log('Сервер останавливается:', data);
+                    })
+                    .catch(error => {
+                        console.error('Ошибка при остановке:', error);
+                    });
+                
+                setTimeout(() => {
+                    socket.disconnect();
+                }, 1000);
+            }
+        }
+        
+        socket.on('chart_update', function(data) {
+            if (data.chart_json) renderChart(data.chart_json, data.ou_status);
+            
+            if (data.last_price) {
+                document.getElementById('lastPrice').textContent = 
+                    '$' + data.last_price.toLocaleString('en-US', {
+                        minimumFractionDigits: 2, maximumFractionDigits: 2
+                    });
+                
+                const changeElement = document.getElementById('priceChange');
+                const sign = data.price_change >= 0 ? '+' : '';
+                changeElement.textContent = 
+                    `${sign}${data.price_change.toFixed(2)} (${sign}${data.change_percent.toFixed(2)}%)`;
+                
+                if (data.is_positive) {
+                    document.getElementById('lastPrice').className = 'last-price positive';
+                    changeElement.className = 'price-change positive';
+                } else {
+                    document.getElementById('lastPrice').className = 'last-price negative';
+                    changeElement.className = 'price-change negative';
+                }
+                
+                document.getElementById('high24h').textContent = 
+                    '$' + data.high_24h.toLocaleString('en-US', {
+                        minimumFractionDigits: 2, maximumFractionDigits: 2
+                    });
+                document.getElementById('low24h').textContent = 
+                    '$' + data.low_24h.toLocaleString('en-US', {
+                        minimumFractionDigits: 2, maximumFractionDigits: 2
+                    });
+                document.getElementById('volume24h').textContent = 
+                    data.volume_24h.toLocaleString('en-US', {maximumFractionDigits: 0});
+                document.getElementById('lastUpdate').textContent = data.current_time;
+                document.getElementById('serverTime').textContent = data.current_time;
+            }
+            
+            if (data.candles_count !== undefined) {
+                document.getElementById('candlesCount').textContent = data.candles_count;
+            }
+
+            if (data.demo_status) {
+                updateDemoPanel(data.demo_status);
+            }
+        });
+
+        function resetDemoTrader() {
+            if (!confirm('Сбросить демо-счёт?\n\nБаланс вернётся к 10000 USDT, история сделок и открытая позиция будут очищены.')) {
+                return;
+            }
+
+            const btn = document.getElementById('resetDemoButton');
+            btn.disabled = true;
+            btn.textContent = '⏳ ...';
+
+            fetch('/api/demo/reset', { method: 'POST' })
+                .then(response => response.json())
+                .then(data => {
+                    console.log('Сброс демо-счёта:', data);
+                    if (data.status !== 'ok') {
+                        alert('Ошибка сброса: ' + (data.message || 'неизвестная ошибка'));
+                    }
+                })
+                .catch(error => {
+                    console.error('Ошибка запроса сброса:', error);
+                    alert('Ошибка сети при сбросе демо-счёта');
+                })
+                .finally(() => {
+                    btn.disabled = false;
+                    btn.textContent = '↺ Сброс';
+                });
+        }
+
+        function updateDemoPanel(demo) {
+            document.getElementById('demoBalance').textContent = '$' + demo.balance.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+            const pnl = demo.total_pnl;
+            const pnlEl = document.getElementById('demoPnl');
+            pnlEl.textContent = (pnl >= 0 ? '+' : '') + '$' + pnl.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+            pnlEl.style.color = pnl >= 0 ? '#00ff88' : '#ff4444';
+
+            document.getElementById('demoFees').textContent = '$' + demo.total_fees.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+            document.getElementById('demoTradesCount').textContent = demo.trades_count;
+            const winrate = demo.trades_count > 0 ? (demo.win_count / demo.trades_count * 100).toFixed(1) + '%' : '--';
+            document.getElementById('demoWinrate').textContent = winrate;
+
+            // Открытая позиция
+            const posEl = document.getElementById('demoPosition');
+            if (demo.open_position) {
+                const pos = demo.position;
+                posEl.textContent = pos.direction + ' @ ' + pos.entry_price.toFixed(2);
+                posEl.style.color = pos.direction === 'BUY' ? '#00ff88' : '#ff4444';
+            } else {
+                posEl.textContent = 'Нет';
+                posEl.style.color = '#aaa';
+            }
+
+            // Последние сделки (до 10)
+            const tradesList = document.getElementById('demoTradesList');
+            if (demo.trades && demo.trades.length > 0) {
+                let html = '';
+                const lastTrades = demo.trades.slice(-10).reverse();
+                for (const trade of lastTrades) {
+                    const dirClass = trade.direction === 'BUY' ? 'demo-trade-direction-buy' : 'demo-trade-direction-sell';
+                    const pnlClass = trade.pnl >= 0 ? 'demo-trade-direction-buy' : 'demo-trade-direction-sell';
+                    html += `<div class="demo-trade-row">
+                        <span class="${dirClass}">${trade.direction}</span>
+                        <span>${trade.pnl >= 0 ? '+' : ''}$${trade.pnl.toFixed(2)}</span>
+                        <span>${trade.reason}</span>
+                    </div>`;
+                }
+                tradesList.innerHTML = html;
+            } else {
+                tradesList.innerHTML = '<div class="demo-trade-placeholder">Сделок пока нет</div>';
+            }
+
+            document.getElementById('demoStatus').textContent = demo.open_position ? 'Активна позиция' : 'Ожидание сигнала';
+        }
+        
+        socket.on('server_shutdown', function(data) {
+            console.log('Сервер завершает работу:', data.message);
+            document.getElementById('statusIndicator').className = 'status-dot status-disconnected';
+        });
+        
+        socket.on('connect', function() {
+            document.getElementById('statusIndicator').className = 'status-dot status-connected';
+        });
+        
+        socket.on('disconnect', function() {
+            document.getElementById('statusIndicator').className = 'status-dot status-disconnected';
+        });
+        
+        window.addEventListener('resize', function() {
+            if (chartRendered) Plotly.Plots.resize('chart');
+        });
+
+        socket.on('market_changed', function(data) {
+            console.log('Режим изменён на:', data.mode, data.display_name);
+            updateMarketToggleUI(data.mode);
+
+            // Обновляем плечо с сервера (у нового режима оно может быть другим)
+            if (data.leverage !== undefined) {
+                updateLeverageUI(data.leverage);
+            }
+
+            // Сбрасываем состояние клиента, чтобы график построился с нуля
+            chartRendered = false;
+            lastOuStatus = null;
+
+            // Очищаем поле открытой позиции — она относится к другому режиму
+            document.getElementById('demoPosition').textContent = '--';
+            document.getElementById('demoPosition').style.color = '#aaa';
+        });
+
+        socket.on('leverage_changed', function(data) {
+            console.log('Плечо изменено:', data.leverage, '(', data.mode, ')');
+            // Синхронизируем UI, если изменение пришло от другого клиента
+            updateLeverageUI(data.leverage);
+        });
+
+        // Определяем текущий режим и плечо при загрузке страницы
+        fetch('/api/status')
+            .then(r => r.json())
+            .then(data => {
+                if (data.market_mode) {
+                    updateMarketToggleUI(data.market_mode);
+                }
+                if (data.leverage !== undefined) {
+                    updateLeverageUI(data.leverage);
+                }
+            })
+            .catch(err => console.error('Не удалось получить статус:', err));
+
+    </script>
+</body>
+</html>

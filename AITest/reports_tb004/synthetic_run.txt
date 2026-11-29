@@ -1,0 +1,112 @@
+[
+  {
+    "name": "random_walk",
+    "seed": 410,
+    "n": 840,
+    "eval_bars": 239,
+    "valid_spread": 239,
+    "raw_candidates": 0,
+    "research_candidates": 0,
+    "executable_entries": 0,
+    "last_phi": 0.8991334898084102,
+    "last_half_life": 6.519211932442837,
+    "innovation": {
+      "n": 500,
+      "mean": 0.16650295402331766,
+      "nis": 7.7265873949015065,
+      "nis_interval": [
+        0.8798719825237492,
+        1.1277030586885703
+      ],
+      "ljung_box_p": 0.0
+    }
+  },
+  {
+    "name": "stationary_ar_price",
+    "seed": 411,
+    "n": 840,
+    "eval_bars": 239,
+    "valid_spread": 239,
+    "raw_candidates": 2,
+    "research_candidates": 2,
+    "executable_entries": 0,
+    "last_phi": 0.7649018218598618,
+    "last_half_life": 2.5862948924516007,
+    "innovation": {
+      "n": 500,
+      "mean": 0.08093168937141795,
+      "nis": 4.300951033043815,
+      "nis_interval": [
+        0.8798719825237492,
+        1.1277030586885703
+      ],
+      "ljung_box_p": 5.417384164632514e-145
+    }
+  },
+  {
+    "name": "trend",
+    "seed": 412,
+    "n": 840,
+    "eval_bars": 239,
+    "valid_spread": 239,
+    "raw_candidates": 0,
+    "research_candidates": 0,
+    "executable_entries": 0,
+    "last_phi": 0.9390668314355702,
+    "last_half_life": 11.025326749942586,
+    "innovation": {
+      "n": 500,
+      "mean": 0.0017386811745883825,
+      "nis": 11.441586074161151,
+      "nis_interval": [
+        0.8798719825237492,
+        1.1277030586885703
+      ],
+      "ljung_box_p": 0.0
+    }
+  },
+  {
+    "name": "volatility_switch",
+    "seed": 413,
+    "n": 840,
+    "eval_bars": 239,
+    "valid_spread": 224,
+    "raw_candidates": 35,
+    "research_candidates": 30,
+    "executable_entries": 0,
+    "last_phi": 0.88721794659483,
+    "last_half_life": 5.79241559196776,
+    "innovation": {
+      "n": 500,
+      "mean": 0.5094679339775073,
+      "nis": 81.89344496032885,
+      "nis_interval": [
+        0.8798719825237492,
+        1.1277030586885703
+      ],
+      "ljung_box_p": 0.0
+    }
+  },
+  {
+    "name": "jump_and_regime",
+    "seed": 414,
+    "n": 840,
+    "eval_bars": 239,
+    "valid_spread": 237,
+    "raw_candidates": 8,
+    "research_candidates": 6,
+    "executable_entries": 0,
+    "last_phi": 0.9384627203405396,
+    "last_half_life": 10.913616063409972,
+    "innovation": {
+      "n": 500,
+      "mean": -0.4061545797775583,
+      "nis": 40.72166611561784,
+      "nis_interval": [
+        0.8798719825237492,
+        1.1277030586885703
+      ],
+      "ljung_box_p": 0.0
+    }
+  }
+]
